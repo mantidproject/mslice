@@ -251,11 +251,6 @@ class CutPlot(IPlot):
         if line_data is not None:
             self._legends_visible = [line["legend"] for line in line_data]
 
-        # The legend handles are not guaranteed to be in the same order as the
-        # cut line containers: matplotlib returns plain lines (e.g. Bragg peak
-        # and other overplot lines) before containers. The legend visibility and
-        # line_data are indexed by container, so match each handle to its
-        # container index rather than relying on its position.
         for handle, label in zip(handles, labels):
             container_index = _find_container_index(handle, containers)
             if container_index is None:
