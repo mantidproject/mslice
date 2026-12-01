@@ -32,6 +32,14 @@ DEFAULT_TITLE_SIZE = 12
 DEFAULT_FONT_SIZE_STEP = 1
 
 
+def _find_container_index(handle, containers):
+    """Return the index of the container that is the given legend handle, or None"""
+    for index, container in enumerate(containers):
+        if container is handle:
+            return index
+    return None
+
+
 def _gca_sym_log_linear_threshold(axis_data):
     axis_data = np.concatenate(axis_data)
     axis_min = np.min(axis_data[axis_data > 0])
@@ -239,17 +247,27 @@ class CutPlot(IPlot):
         labels_to_show = []
         handles_to_show = []
         handles, labels = axes.get_legend_handles_labels()
-        if line_data is None:
-            for i, (handle, label) in enumerate(zip(handles, labels)):
-                if self.legend_visible(i):
-                    labels_to_show.append(label)
-                    handles_to_show.append(handle)
-        else:
-            for line, handle in zip(line_data, handles):
-                if line["legend"]:
-                    handles_to_show.append(handle)
-                    labels_to_show.append(line["label"])
+        containers = list(axes.containers)
+        if line_data is not None:
             self._legends_visible = [line["legend"] for line in line_data]
+
+        # The legend handles are not guaranteed to be in the same order as the
+        # cut line containers: matplotlib returns plain lines (e.g. Bragg peak
+        # and other overplot lines) before containers. The legend visibility and
+        # line_data are indexed by container, so match each handle to its
+        # container index rather than relying on its position.
+        for handle, label in zip(handles, labels):
+            container_index = _find_container_index(handle, containers)
+            if container_index is None:
+                # Not a cut line (e.g. an overplot line), always show its legend
+                handles_to_show.append(handle)
+                labels_to_show.append(label)
+            elif self.legend_visible(container_index):
+                handles_to_show.append(handle)
+                if line_data is not None and container_index < len(line_data):
+                    labels_to_show.append(line_data[container_index]["label"])
+                else:
+                    labels_to_show.append(label)
 
         if self._legends_shown:
             legend = axes.legend(
