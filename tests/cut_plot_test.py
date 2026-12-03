@@ -125,9 +125,7 @@ class CutPlotTest(unittest.TestCase):
         self.cut_plot._legends_shown = True
         self.cut_plot.update_legend()
         self.assertTrue(self.cut_plot._legends_visible[0])
-        self.axes.legend.assert_called_with(
-            [container], ["some_label"], fontsize=ANY
-        )
+        self.axes.legend.assert_called_with([container], ["some_label"], fontsize=ANY)
 
     def test_update_legend_with_line_data(self):
         line_data = [
