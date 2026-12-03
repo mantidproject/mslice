@@ -114,12 +114,54 @@ class CutAlgorithmTest(TestCase):
         self.assertEqual(cut.getSignalArray().shape, (25,))
         self.assertEqual(cut.getErrorSquaredArray().shape, (25,))
 
+    # The workspace from create_simulation_workspace only has data for -0.15 <= DeltaE <= 0.15
+    # meV, and MARI's detectors cover 2Theta from about 3 to 135 degrees, which limits |Q| to
+    # below about 2.2 A^-1 at Ei = 3 meV. The "partial" integration ranges below extend
+    # beyond these limits, the "covered" ones do not.
+
+    def test_integration_cut_in_2theta_excludes_bins_partially_covered_in_energy(self):
+        self._assert_partially_covered_bins_are_excluded(
+            cut_axis=Axis("2Theta", 20, 60, 5),
+            covered=Axis("DeltaE", -0.1, 0.1, 0.2),
+            partial=Axis("DeltaE", -0.1, 0.3, 0.4),
+        )
+
+    def test_integration_cut_in_q_excludes_bins_partially_covered_in_energy(self):
+        self._assert_partially_covered_bins_are_excluded(
+            cut_axis=Axis("|Q|", 0.5, 2.0, 0.1),
+            covered=Axis("DeltaE", -0.1, 0.1, 0.2),
+            partial=Axis("DeltaE", -0.1, 0.3, 0.4),
+        )
+
+    def test_integration_cut_in_energy_excludes_bins_partially_covered_in_2theta(self):
+        self._assert_partially_covered_bins_are_excluded(
+            cut_axis=Axis("DeltaE", -0.1, 0.1, 0.02),
+            covered=Axis("2Theta", 20, 40, 20),
+            partial=Axis("2Theta", 100, 170, 70),
+        )
+
+    def test_integration_cut_in_energy_excludes_bins_partially_covered_in_q(self):
+        self._assert_partially_covered_bins_are_excluded(
+            cut_axis=Axis("DeltaE", -0.1, 0.1, 0.02),
+            covered=Axis("|Q|", 0.5, 1.0, 0.5),
+            partial=Axis("|Q|", 1.5, 3.0, 1.5),
+        )
+
+    def test_exclude_partial_bins_has_no_effect_on_rebin_cuts(self):
+        kept = self._non_psd_cut_signal(
+            Axis("|Q|", 0.5, 2.0, 0.1), Axis("DeltaE", -0.1, 0.3, 0.4), "Rebin", False
+        )
+        excluded = self._non_psd_cut_signal(
+            Axis("|Q|", 0.5, 2.0, 0.1), Axis("DeltaE", -0.1, 0.3, 0.4), "Rebin", True
+        )
+        np.testing.assert_array_equal(kept, excluded)
+
     @patch("mslice.models.cut.cut_algorithm.PythonAlgorithm.declareProperty")
     def test_PyInit_will_not_cause_any_errors(self, mock_declare_property):
         cut_algo = Cut()
         cut_algo.PyInit()
 
-        self.assertEqual(mock_declare_property.call_count, 8)
+        self.assertEqual(mock_declare_property.call_count, 9)
 
     @patch("mslice.models.cut.cut_algorithm.PythonAlgorithm.setProperty")
     @patch("mslice.models.cut.cut_algorithm.PythonAlgorithm.getProperty")
@@ -149,6 +191,7 @@ class CutAlgorithmTest(TestCase):
             MockProperty(True),
             MockProperty(False),
             MockProperty("Rebin"),
+            MockProperty(True),
         ]
         mock_compute_cut.return_value = MagicMock()
 
@@ -159,6 +202,47 @@ class CutAlgorithmTest(TestCase):
         mock_set_property.assert_called_with(
             "OutputWorkspace", mock_compute_cut.return_value
         )
+
+    def _assert_partially_covered_bins_are_excluded(self, cut_axis, covered, partial):
+        def cut(integration_axis, exclude_partial_bins):
+            # compute_cut may modify the axes, so pass copies
+            return self._non_psd_cut_signal(
+                _copy_axis(cut_axis),
+                _copy_axis(integration_axis),
+                "Integration",
+                exclude_partial_bins,
+            )
+
+        covered_excluded = cut(covered, True)
+        covered_kept = cut(covered, False)
+        partial_excluded = cut(partial, True)
+        partial_kept = cut(partial, False)
+
+        has_data = np.isfinite(covered_excluded)
+        self.assertTrue(np.any(has_data))
+        # Fully covered bins are not changed by the option
+        np.testing.assert_allclose(covered_excluded[has_data], covered_kept[has_data])
+        # Partially covered bins are NaN by default, and kept on request
+        self.assertTrue(np.all(np.isnan(partial_excluded)))
+        self.assertTrue(np.all(np.isfinite(partial_kept[has_data])))
+
+    def _non_psd_cut_signal(
+        self, cut_axis, integration_axis, algorithm, exclude_partial_bins
+    ):
+        non_psd_workspace = create_simulation_workspace(
+            "Direct", "non_psd_ws", psd=False
+        )
+        cut = compute_cut(
+            non_psd_workspace.raw_ws,
+            cut_axis,
+            integration_axis,
+            "Direct",
+            False,
+            False,
+            algorithm,
+            exclude_partial_bins,
+        )
+        return np.asarray(cut.getSignalArray()).ravel()
 
     def _test_psd_cut(self, normalized: bool, algorithm: str):
         psd_workspace = create_md_workspace(2, "md_ws")
@@ -196,3 +280,7 @@ class CutAlgorithmTest(TestCase):
         self.assertTrue(isinstance(cut, MDHistoWorkspace))
         self.assertEqual(cut.getSignalArray().shape, (30,))
         self.assertEqual(cut.getErrorSquaredArray().shape, (30,))
+
+
+def _copy_axis(axis):
+    return Axis(axis.units, axis.start, axis.end, axis.step, axis.e_unit)

@@ -205,11 +205,15 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(type(rebin_result), HistogramWorkspace)
         self.assertAlmostEqual(1.129, rebin_signal[5], 2)
         self.assertAlmostEqual(1.375, rebin_signal[8], 2)
-        # test integration
-        int_result = Cut(workspace, Algorithm="Integration")
+        # test integration, keeping partially covered bins
+        int_result = Cut(workspace, Algorithm="Integration", ExcludePartialBins=False)
         int_signal = int_result.get_signal()
         self.assertAlmostEqual(2.258, int_signal[5], 2)
         self.assertAlmostEqual(1.375, int_signal[8], 2)
+        # By default partially covered bins are excluded. The default integration range
+        # (DeltaE -10 to 15 meV) is wider than the data (0.1 to 3.1 meV), so all bins are.
+        excluded_signal = Cut(workspace, Algorithm="Integration").get_signal()
+        self.assertTrue(np.all(np.isnan(excluded_signal)))
 
     @mock.patch("mslice.app.presenters.get_slice_plotter_presenter")
     def test_slice_psd(self, get_spp):
@@ -235,13 +239,17 @@ class CommandLineTest(unittest.TestCase):
         self.assertEqual(128, rebin_signal[0])
         self.assertEqual(192, rebin_signal[29])
         self.assertEqual(429, rebin_signal[15])
-        # test Integration
-        int_result = Cut(workspace, Algorithm="Integration")
+        # test Integration, keeping partially covered bins
+        int_result = Cut(workspace, Algorithm="Integration", ExcludePartialBins=False)
         int_signal = int_result.get_signal()
         self.assertEqual(type(int_result), HistogramWorkspace)
         self.assertAlmostEqual(64, int_signal[0], 2)
         self.assertAlmostEqual(192, int_signal[29], 2)
         self.assertAlmostEqual(1287, int_signal[15], 2)
+        # By default partially covered bins are excluded. The default integration range
+        # (DeltaE -10 to 15 meV) is wider than the data (-10 to 10 meV), so all bins are.
+        excluded_signal = Cut(workspace, Algorithm="Integration").get_signal()
+        self.assertTrue(np.all(np.isnan(excluded_signal)))
 
     @mock.patch("mslice.app.presenters.get_slice_plotter_presenter")
     def test_slice_fail_workspace_type(self, get_spp):

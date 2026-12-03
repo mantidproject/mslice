@@ -13,7 +13,13 @@ def output_workspace_name(
 
 
 def compute_cut(
-    workspace, cut_axis, integration_axis, is_norm, algo="Rebin", store=True
+    workspace,
+    cut_axis,
+    integration_axis,
+    is_norm,
+    algo="Rebin",
+    store=True,
+    exclude_partial_bins=True,
 ):
     out_ws_name = output_workspace_name(
         workspace.name, integration_axis.start, integration_axis.end
@@ -28,6 +34,7 @@ def compute_cut(
         PSD=workspace.is_PSD,
         NormToOne=is_norm,
         Algorithm=algo,
+        ExcludePartialBins=exclude_partial_bins,
     )
     cut.parent = workspace.name
     return cut

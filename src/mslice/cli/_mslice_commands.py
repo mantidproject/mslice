@@ -187,6 +187,7 @@ def Cut(
     Algorithm="Rebin",
     IntensityCorrection=False,
     SampleTemperature=None,
+    ExcludePartialBins=True,
 ):
     """
     Cuts workspace.
@@ -208,6 +209,9 @@ def Cut(
             'dynamical_susceptibility', 'dynamical_susceptibility_magnetic', 'd2sigma', or 'symmetrised'.
     :param SampleTemperature: if a temperature dependant intensity correction is input, a SampleTemperature in Kelvin
            must be provided.
+    :param ExcludePartialBins: only used with Algorithm='Integration'. If True (default), cut bins whose integration
+           range is only partially covered by data (detector gaps, kinematic limits) are set to NaN. Set to False to
+           keep them, in which case they are underestimated.
     :return:
     """
     from mslice.app.presenters import get_cut_plotter_presenter
@@ -223,7 +227,13 @@ def Cut(
         string_function=_string_to_integration_axis,
     )
     cut = compute_cut(
-        workspace, cut_axis, integration_axis, NormToOne, Algorithm, store=True
+        workspace,
+        cut_axis,
+        integration_axis,
+        NormToOne,
+        Algorithm,
+        store=True,
+        exclude_partial_bins=ExcludePartialBins,
     )
 
     rotated = not is_twotheta(cut_axis.units) and not is_momentum(cut_axis.units)
