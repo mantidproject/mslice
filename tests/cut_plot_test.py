@@ -2,6 +2,7 @@ import unittest
 from unittest.mock import ANY, MagicMock, PropertyMock, patch
 
 import numpy as np
+from matplotlib.container import ErrorbarContainer
 from matplotlib.lines import Line2D
 
 from mslice.plotting.plot_window.cut_plot import CutPlot, _gca_sym_log_linear_threshold
@@ -98,10 +99,17 @@ class CutPlotTest(unittest.TestCase):
         self.cut_plot.update_legend.assert_called_once()
         self.cut_plot._canvas.draw.assert_called_once()
 
+    @staticmethod
+    def _create_errorbar_container(label):
+        return ErrorbarContainer(
+            (Line2D([], []), (), ()), has_xerr=False, has_yerr=True, label=label
+        )
+
     def test_update_legend_legends_not_shown(self):
-        line = Line2D([], [])
+        container = self._create_errorbar_container("some_label")
+        self.axes.containers = [container]
         self.axes.get_legend_handles_labels = MagicMock(
-            return_value=([line], ["some_label"])
+            return_value=([container], ["some_label"])
         )
         self.cut_plot._legends_shown = False
         self.cut_plot.update_legend()
@@ -109,26 +117,27 @@ class CutPlotTest(unittest.TestCase):
         self.axes.legend.assert_not_called()
 
     def test_update_legend_legends_shown(self):
-        line = Line2D([], [])
+        container = self._create_errorbar_container("some_label")
+        self.axes.containers = [container]
         self.axes.get_legend_handles_labels = MagicMock(
-            return_value=([line], ["some_label"])
+            return_value=([container], ["some_label"])
         )
         self.cut_plot._legends_shown = True
         self.cut_plot.update_legend()
         self.assertTrue(self.cut_plot._legends_visible[0])
-        self.axes.legend.assert_called_with([line], ["some_label"], fontsize=ANY)
+        self.axes.legend.assert_called_with([container], ["some_label"], fontsize=ANY)
 
     def test_update_legend_with_line_data(self):
         line_data = [
             {"shown": True, "legend": 2, "label": "visible_line_data_label"},
             {"shown": True, "legend": 0, "label": "non_visible_line_data_label"},
         ]
-        mock_line = Line2D([], [])
-        another_mock_line = Line2D([], [])
-
+        container = self._create_errorbar_container("mock_label")
+        another_container = self._create_errorbar_container("another_mock_label")
+        self.axes.containers = [container, another_container]
         self.axes.get_legend_handles_labels = MagicMock(
             return_value=(
-                [mock_line, another_mock_line],
+                [container, another_container],
                 ["mock_label", "another_mock_label"],
             )
         )
@@ -137,7 +146,53 @@ class CutPlotTest(unittest.TestCase):
         self.cut_plot.update_legend(line_data)
         self.assertEqual(self.cut_plot._legends_visible, [2, 0])
         self.axes.legend.assert_called_with(
-            [mock_line], ["visible_line_data_label"], fontsize=ANY
+            [container], ["visible_line_data_label"], fontsize=ANY
+        )
+
+    def test_update_legend_with_line_data_and_bragg_peak(self):
+        # matplotlib returns plain lines (e.g. Bragg peaks) before containers
+        line_data = [
+            {"shown": True, "legend": True, "label": "changed_label"},
+            {"shown": True, "legend": True, "label": "second_label"},
+        ]
+        container = self._create_errorbar_container("first_label")
+        another_container = self._create_errorbar_container("second_label")
+        bragg_line = Line2D([], [], label="Aluminium")
+        self.axes.containers = [container, another_container]
+        self.axes.get_legend_handles_labels = MagicMock(
+            return_value=(
+                [bragg_line, container, another_container],
+                ["Aluminium", "first_label", "second_label"],
+            )
+        )
+        self.cut_plot._legends_shown = True
+
+        self.cut_plot.update_legend(line_data)
+        self.axes.legend.assert_called_with(
+            [bragg_line, container, another_container],
+            ["Aluminium", "changed_label", "second_label"],
+            fontsize=ANY,
+        )
+
+    def test_update_legend_with_bragg_peak_and_hidden_legend(self):
+        container = self._create_errorbar_container("first_label")
+        another_container = self._create_errorbar_container("second_label")
+        bragg_line = Line2D([], [], label="Aluminium")
+        self.axes.containers = [container, another_container]
+        self.axes.get_legend_handles_labels = MagicMock(
+            return_value=(
+                [bragg_line, container, another_container],
+                ["Aluminium", "first_label", "second_label"],
+            )
+        )
+        self.cut_plot._legends_visible = [False, True]
+        self.cut_plot._legends_shown = True
+
+        self.cut_plot.update_legend()
+        self.axes.legend.assert_called_with(
+            [bragg_line, another_container],
+            ["Aluminium", "second_label"],
+            fontsize=ANY,
         )
 
     def test_waterfall(self):
