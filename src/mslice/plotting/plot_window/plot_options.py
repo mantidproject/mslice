@@ -11,6 +11,10 @@ from mslice.models.colors import color_to_name, named_cycle_colors
 from mslice.util.qt import load_ui
 
 
+def _line_width_options():
+    return [str(x) for x in np_arange(1, 10.5, 0.5)]
+
+
 class PlotOptionsDialog(QtWidgets.QDialog):
     titleEdited = Signal()
     xLabelEdited = Signal()
@@ -238,6 +242,13 @@ class CutPlotOptions(PlotOptionsDialog):
         self._line_widgets = []
         self.groupBox_4.hide()
 
+        self.all_lines_options = AllLinesOptionsSetter(self)
+        self.verticalLayout_2.insertWidget(1, self.all_lines_options)
+        self.all_lines_options.styleSelected.connect(self.set_style_for_all_lines)
+        self.all_lines_options.widthSelected.connect(self.set_width_for_all_lines)
+        self.all_lines_options.markerSelected.connect(self.set_marker_for_all_lines)
+        self._update_all_lines_options_visibility()
+
         self.chkXLog.stateChanged.connect(self.xLogEdited)
         self.chkYLog.stateChanged.connect(self.yLogEdited)
         self.chkShowLegends.stateChanged.connect(self.showLegendsEdited)
@@ -253,6 +264,8 @@ class CutPlotOptions(PlotOptionsDialog):
             )
             self.verticalLayout_legend.addWidget(line_widget)
             self._line_widgets.append(line_widget)
+        self._update_all_lines_options_visibility()
+        self._fit_line_options_width()
 
     def get_line_options(self):
         all_line_options = []
@@ -290,6 +303,31 @@ class CutPlotOptions(PlotOptionsDialog):
         index = self._line_widgets.index(selected)
         self._line_widgets.remove(selected)
         self.removed_line.emit(index)
+        self._update_all_lines_options_visibility()
+
+    def set_style_for_all_lines(self, style):
+        for line_widget in self._line_widgets:
+            line_widget.set_combo_index_from_text(line_widget.line_style, style)
+
+    def set_width_for_all_lines(self, width):
+        for line_widget in self._line_widgets:
+            line_widget.set_combo_index_from_text(line_widget.line_width, width)
+
+    def set_marker_for_all_lines(self, marker):
+        for line_widget in self._line_widgets:
+            line_widget.set_combo_index_from_text(line_widget.line_marker, marker)
+
+    def _fit_line_options_width(self):
+        # The scroll area never scrolls horizontally, so make it at least as wide
+        # as the line widgets need, otherwise they are squashed on some platforms
+        contents_width = self.scrollAreaWidgetContents.sizeHint().width()
+        scroll_bar_width = self.scrollArea.verticalScrollBar().sizeHint().width()
+        frame_width = 2 * self.scrollArea.frameWidth()
+        self.scrollArea.setMinimumWidth(contents_width + scroll_bar_width + frame_width)
+
+    def _update_all_lines_options_visibility(self):
+        # only useful when there is more than one line to change
+        self.all_lines_options.setVisible(len(self._line_widgets) > 1)
 
     def disable_show_legend(self):
         for line_widget in self._line_widgets:
@@ -400,7 +438,7 @@ class LegendAndLineOptionsSetter(QtWidgets.QWidget):
         self.width_label = QtWidgets.QLabel(self)
         self.width_label.setText("Width:")
         self.line_width = QtWidgets.QComboBox(self)
-        self.line_width.addItems([str(x) for x in np_arange(1, 10.5, 0.5)])
+        self.line_width.addItems(_line_width_options())
         self.line_width.setCurrentIndex(self.line_width.findText(line_options["width"]))
 
         self.marker_label = QtWidgets.QLabel(self)
@@ -504,6 +542,12 @@ class LegendAndLineOptionsSetter(QtWidgets.QWidget):
         self.error_bar_checkbox.setEnabled(state)
         self.error_bar_checkbox.setChecked(state)
 
+    @staticmethod
+    def set_combo_index_from_text(widget, text):
+        index = widget.findText(text)
+        if index != -1:
+            widget.setCurrentIndex(index)
+
     def get_color_index(self):
         return self.line_color.currentIndex()
 
@@ -545,3 +589,74 @@ class LegendAndLineOptionsSetter(QtWidgets.QWidget):
     @property
     def marker(self):
         return self.inverse_markers[str(self.line_marker.currentText())]
+
+
+class AllLinesOptionsSetter(QtWidgets.QWidget):
+    """Controls to set the style, width and marker of all lines of a cut plot at once"""
+
+    NO_CHANGE = "-"
+
+    styleSelected = Signal(str)
+    widthSelected = Signal(str)
+    markerSelected = Signal(str)
+
+    def __init__(self, parent=None):
+        super().__init__(parent)
+
+        self.title_label = QtWidgets.QLabel("Apply to all lines:", self)
+
+        self.style_label = QtWidgets.QLabel("Style:", self)
+        self.line_style = self._create_combo_box(
+            list(LegendAndLineOptionsSetter.styles.values())
+        )
+
+        self.width_label = QtWidgets.QLabel("Width:", self)
+        self.line_width = self._create_combo_box(_line_width_options())
+
+        self.marker_label = QtWidgets.QLabel("Marker:", self)
+        self.line_marker = self._create_combo_box(
+            sorted(LegendAndLineOptionsSetter.markers.values())
+        )
+
+        # 'activated' rather than 'currentIndexChanged' so that re-selecting the
+        # same entry re-applies it after individual lines have been changed
+        self.line_style.activated.connect(
+            lambda index: self._emit_selection(self.line_style, self.styleSelected)
+        )
+        self.line_width.activated.connect(
+            lambda index: self._emit_selection(self.line_width, self.widthSelected)
+        )
+        self.line_marker.activated.connect(
+            lambda index: self._emit_selection(self.line_marker, self.markerSelected)
+        )
+
+        layout = QtWidgets.QVBoxLayout(self)
+        layout.setContentsMargins(5, 0, 5, 0)
+        layout.addWidget(self.title_label)
+        row1 = QtWidgets.QHBoxLayout()
+        layout.addLayout(row1)
+        row1.addWidget(self.style_label)
+        row1.addWidget(self.line_style)
+        row1.addWidget(self.width_label)
+        row1.addWidget(self.line_width)
+        row2 = QtWidgets.QHBoxLayout()
+        layout.addLayout(row2)
+        row2.addWidget(self.marker_label)
+        row2.addWidget(self.line_marker)
+        row2.addStretch()
+
+        separator = QtWidgets.QFrame()
+        separator.setFrameShape(QtWidgets.QFrame.HLine)
+        separator.setFrameShadow(QtWidgets.QFrame.Sunken)
+        layout.addWidget(separator)
+
+    def _create_combo_box(self, items):
+        combo_box = QtWidgets.QComboBox(self)
+        combo_box.addItem(self.NO_CHANGE)
+        combo_box.addItems(items)
+        return combo_box
+
+    def _emit_selection(self, combo_box, signal):
+        text = combo_box.currentText()
+        if text != self.NO_CHANGE:
+            signal.emit(text)
