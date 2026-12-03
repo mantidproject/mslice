@@ -265,6 +265,7 @@ class CutPlotOptions(PlotOptionsDialog):
             self.verticalLayout_legend.addWidget(line_widget)
             self._line_widgets.append(line_widget)
         self._update_all_lines_options_visibility()
+        self._fit_line_options_width()
 
     def get_line_options(self):
         all_line_options = []
@@ -306,15 +307,23 @@ class CutPlotOptions(PlotOptionsDialog):
 
     def set_style_for_all_lines(self, style):
         for line_widget in self._line_widgets:
-            line_widget.set_style(style)
+            line_widget.set_combo_index_from_text(line_widget.line_style, style)
 
     def set_width_for_all_lines(self, width):
         for line_widget in self._line_widgets:
-            line_widget.set_width(width)
+            line_widget.set_combo_index_from_text(line_widget.line_width, width)
 
     def set_marker_for_all_lines(self, marker):
         for line_widget in self._line_widgets:
-            line_widget.set_marker(marker)
+            line_widget.set_combo_index_from_text(line_widget.line_marker, marker)
+
+    def _fit_line_options_width(self):
+        # The scroll area never scrolls horizontally, so make it at least as wide
+        # as the line widgets need, otherwise they are squashed on some platforms
+        contents_width = self.scrollAreaWidgetContents.sizeHint().width()
+        scroll_bar_width = self.scrollArea.verticalScrollBar().sizeHint().width()
+        frame_width = 2 * self.scrollArea.frameWidth()
+        self.scrollArea.setMinimumWidth(contents_width + scroll_bar_width + frame_width)
 
     def _update_all_lines_options_visibility(self):
         # only useful when there is more than one line to change
@@ -533,20 +542,11 @@ class LegendAndLineOptionsSetter(QtWidgets.QWidget):
         self.error_bar_checkbox.setEnabled(state)
         self.error_bar_checkbox.setChecked(state)
 
-    def set_style(self, style):
-        index = self.line_style.findText(style)
+    @staticmethod
+    def set_combo_index_from_text(widget, text):
+        index = widget.findText(text)
         if index != -1:
-            self.line_style.setCurrentIndex(index)
-
-    def set_width(self, width):
-        index = self.line_width.findText(width)
-        if index != -1:
-            self.line_width.setCurrentIndex(index)
-
-    def set_marker(self, marker):
-        index = self.line_marker.findText(marker)
-        if index != -1:
-            self.line_marker.setCurrentIndex(index)
+            widget.setCurrentIndex(index)
 
     def get_color_index(self):
         return self.line_color.currentIndex()

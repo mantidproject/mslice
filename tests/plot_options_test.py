@@ -77,7 +77,8 @@ class CutPlotOptionsTest(unittest.TestCase):
 
     def test_no_change_entry_leaves_lines_unchanged(self):
         self._set_lines(2)
-        self.dialog._line_widgets[1].set_style("Dotted")
+        line_widget = self.dialog._line_widgets[1]
+        line_widget.set_combo_index_from_text(line_widget.line_style, "Dotted")
         self._select(
             self.dialog.all_lines_options.line_style,
             self.dialog.all_lines_options.NO_CHANGE,
@@ -87,9 +88,21 @@ class CutPlotOptionsTest(unittest.TestCase):
     def test_reselecting_same_style_reapplies_it(self):
         self._set_lines(2)
         self._select(self.dialog.all_lines_options.line_style, "Dashed")
-        self.dialog._line_widgets[0].set_style("Solid")
+        line_widget = self.dialog._line_widgets[0]
+        line_widget.set_combo_index_from_text(line_widget.line_style, "Solid")
         self._select(self.dialog.all_lines_options.line_style, "Dashed")
         self.assertEqual(self._options("style"), ["--", "--"])
+
+    def test_set_combo_index_from_text_ignores_unknown_text(self):
+        self._set_lines(1)
+        line_widget = self.dialog._line_widgets[0]
+        line_widget.set_combo_index_from_text(line_widget.line_style, "Wavy")
+        self.assertEqual(self._options("style"), ["-"])
+
+    def test_line_options_column_fits_line_widgets(self):
+        self._set_lines(2)
+        contents_width = self.dialog.scrollAreaWidgetContents.sizeHint().width()
+        self.assertGreaterEqual(self.dialog.scrollArea.minimumWidth(), contents_width)
 
     def test_other_line_options_untouched(self):
         self._set_lines(2)
