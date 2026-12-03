@@ -1,5 +1,6 @@
-python:
-  - '3.13.*'
+# Minimum supported Python version. MSlice is noarch, so the package runs on this or any newer Python.
+python_min:
+  - '3.13'
 
 setuptools:
   - ">=80.9.0,<81"

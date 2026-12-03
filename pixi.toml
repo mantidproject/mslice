@@ -13,7 +13,7 @@ platforms = [
 channel-priority = "flexible"
 
 [dependencies]
-python = "3.13.*"
+python = ">=3.13"
 coverage = "*"
 mock = "*"
 pytest = "*"
@@ -48,7 +48,7 @@ coveralls = "coveralls"
 platforms = ["linux-64"]
 
 [feature.deploy.dependencies]
-python = "3.13.*"
+python = ">=3.13"
 rattler-build = "*"
 anaconda-client = "*"
 versioningit = "*"
