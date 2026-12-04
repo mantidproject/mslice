@@ -21,13 +21,13 @@ build:
 
 requirements:
   host:
-    - python ${{ python }}
+    - python ${{ python_min }}.*
     - pip
     - setuptools ${{ setuptools }}
     - versioningit
 
   run:
-    - python ${{ python }}
+    - python >=${{ python_min }}
     - mantid
     - mantidqt
     - ipython
