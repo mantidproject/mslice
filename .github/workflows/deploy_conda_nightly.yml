@@ -9,6 +9,8 @@ on:
 
 jobs:
   build_conda_and_upload:
+    # Only deploy if the nightly tests passed
+    if: ${{ github.event.workflow_run.conclusion == 'success' }}
     runs-on: ubuntu-latest
     steps:
       - name: Checkout MSlice
@@ -18,30 +20,38 @@ jobs:
           fetch-tags: true
           ref: main
 
-      - name: Check for changes since last build
-        run: |
-          echo "recentCommits=$(test -z $(git log --since="yesterday" -1 --format=%h) && echo false || echo true)" >> $GITHUB_ENV
-
       - name: Check whether the HEAD is tagged
         run: |
           echo "headTagged=$(test -z $(git describe --exact-match --tags) && echo false || echo true)" >> $GITHUB_ENV
 
       - name: Set up Pixi
-        if: ${{ env.recentCommits == 'true' && env.headTagged == 'false'}}
         uses: ./.github/actions/setup-pixi
         with:
           run-install: true
           environments: mslice-deploy
 
+      - name: Check whether this version is already on the channel
+        run: |
+          VERSION=$(pixi run --frozen -e mslice-deploy python -m versioningit)
+          echo "Version of main: ${VERSION}"
+          UPLOADED=$(curl --fail -s --max-time 30 https://api.anaconda.org/package/mantid/mslice \
+            | jq -r '[.files[].version] | unique[]')
+          if echo "${UPLOADED}" | grep -qxF "${VERSION}"; then
+            echo "Version ${VERSION} is already on the channel, nothing to build"
+            echo "needsBuild=false" >> "$GITHUB_ENV"
+          else
+            echo "needsBuild=true" >> "$GITHUB_ENV"
+          fi
+
       - name: Build MSlice nightly conda package
-        if: ${{ env.recentCommits == 'true' && env.headTagged == 'false'}}
+        if: ${{ env.needsBuild == 'true' && env.headTagged == 'false' }}
         uses: ./.github/actions/publish-package
         with:
           label: nightly
           token: ${{ secrets.ANACONDA_API_TOKEN }}
 
       - name: Remove old nightly packages
-        if: ${{ env.recentCommits == 'true' && env.headTagged == 'false'}}
+        if: ${{ env.needsBuild == 'true' && env.headTagged == 'false' }}
         env:
           ANACONDA_TOKEN: ${{ secrets.ANACONDA_API_TOKEN }}
           ORGANIZATION: "mantid"
