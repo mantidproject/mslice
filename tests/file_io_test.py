@@ -5,6 +5,7 @@ from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
 from mantid.kernel import ConfigService
+from mantid.api import MDNormalization
 from mantid.simpleapi import CreateMDHistoWorkspace
 
 from mslice.models.axis import Axis
@@ -119,6 +120,33 @@ class FileIOTest(unittest.TestCase):
         self.assertEqual(output_method.call_args[0][0], "some_path")
         np.testing.assert_array_equal(
             output_method.call_args[0][1], [[-1, 1, 4], [5, 2, 5]]
+        )
+
+    @patch("mslice.models.workspacemanager.file_io._output_data_to_ascii")
+    def test_save_cut_to_ascii_with_num_events_normalization(self, output_method):
+        # Cut from PSD data: 2D MDHisto with a single bin along the first dimension,
+        # so the signal and num events arrays have shape (1, n)
+        dim0, dim1 = MagicMock(), MagicMock()
+        dim0.getNBins.return_value = 1
+        dim1.getNBins.return_value = 3
+        dim1.getMinimum.return_value = 0.0
+        dim1.getMaximum.return_value = 2.0
+        raw_ws = MagicMock()
+        raw_ws.getDimension.side_effect = [dim0, dim1]
+        raw_ws.getSignalArray.return_value = np.array([[2.0, 4.0, 6.0]])
+        raw_ws.getErrorSquaredArray.return_value = np.array([[4.0, 16.0, 36.0]])
+        raw_ws.getNumEventsArray.return_value = np.array([[2.0, 2.0, 2.0]])
+        raw_ws.displayNormalization.return_value = MDNormalization.NumEventsNormalization
+        ws = MagicMock()
+        ws.raw_ws = raw_ws
+        ws.parent = "workspace"
+        ws.axes = [Axis("DeltaE", 0, 2, 1), Axis("|Q|", 0, 1, 1)]
+
+        _save_cut_to_ascii(ws, "some_path")
+
+        output_method.assert_called_once()
+        np.testing.assert_array_equal(
+            output_method.call_args[0][1], [[0, 1, 1], [1, 2, 2], [2, 3, 3]]
         )
 
     @patch("mslice.models.workspacemanager.file_io._output_data_to_ascii")

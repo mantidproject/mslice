@@ -277,7 +277,7 @@ def _get_md_histo_xye(histo_ws):
     y = np.squeeze(histo_ws.getSignalArray())
     e = np.squeeze(np.sqrt(histo_ws.getErrorSquaredArray()))
     if histo_ws.displayNormalization() == MDNormalization.NumEventsNormalization:
-        num_events = histo_ws.getNumEventsArray()
+        num_events = np.squeeze(histo_ws.getNumEventsArray())
         y = y / num_events
         e = e / num_events
     return x, y, e
