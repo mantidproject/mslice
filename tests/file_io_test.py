@@ -4,8 +4,8 @@ from tempfile import gettempdir
 from unittest.mock import MagicMock, Mock, patch
 
 import numpy as np
-from mantid.kernel import ConfigService
 from mantid.api import MDNormalization
+from mantid.kernel import ConfigService
 from mantid.simpleapi import CreateMDHistoWorkspace
 
 from mslice.models.axis import Axis
@@ -136,7 +136,9 @@ class FileIOTest(unittest.TestCase):
         raw_ws.getSignalArray.return_value = np.array([[2.0, 4.0, 6.0]])
         raw_ws.getErrorSquaredArray.return_value = np.array([[4.0, 16.0, 36.0]])
         raw_ws.getNumEventsArray.return_value = np.array([[2.0, 2.0, 2.0]])
-        raw_ws.displayNormalization.return_value = MDNormalization.NumEventsNormalization
+        raw_ws.displayNormalization.return_value = (
+            MDNormalization.NumEventsNormalization
+        )
         ws = MagicMock()
         ws.raw_ws = raw_ws
         ws.parent = "workspace"
