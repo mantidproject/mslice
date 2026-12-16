@@ -24,6 +24,7 @@ from mslice.presenters.workspace_manager_presenter import WorkspaceManagerPresen
 from mslice.util.mantid.mantid_algorithms import (
     CloneWorkspace,
     ConvertToMD,
+    CreateMDWorkspace,
     CreateSimulationWorkspace,
 )
 from mslice.views.interfaces.workspace_view import WorkspaceView
@@ -125,17 +126,22 @@ class MantidWorkspaceProviderTest(unittest.TestCase):
         self.assertFalse("test_ws_md_bg_scaled" in get_visible_workspace_names())
 
     def test_subtract_md_event_workspace_with_different_extents_raises(self):
-        background = ConvertToMD(
+        sample_raw = self.test_ws_md.raw_ws
+        dims = [sample_raw.getDimension(i) for i in range(sample_raw.getNumDims())]
+        extents = []
+        for dim in dims:
+            extents += [dim.getMinimum(), dim.getMaximum()]
+        extents[-1] += 1.0  # widen the last dimension so the extents differ
+        background = CreateMDWorkspace(
             OutputWorkspace="test_ws_md_bg",
-            InputWorkspace=self.test_ws_2d,
-            QDimensions="|Q|",
-            dEAnalysisMode="Direct",
-            MinValues="-10,0,0",
-            MaxValues="10,5,500",
-            SplitInto="50,50",
+            Dimensions=len(dims),
+            Extents=",".join(str(x) for x in extents),
+            Names=",".join(dim.getName() for dim in dims),
+            Units=",".join(dim.getUnits() for dim in dims),
         )
         background.e_mode = "Direct"
-        self.assertRaises(ValueError, subtract, ["test_ws_md"], "test_ws_md_bg", 1.0)
+        with self.assertRaisesRegex(ValueError, "different extents"):
+            subtract(["test_ws_md"], "test_ws_md_bg", 1.0)
 
     def test_subtract_mixed_workspace_types_raises(self):
         self.assertRaises(ValueError, subtract, ["test_ws_md"], "test_ws_2d", 1.0)
