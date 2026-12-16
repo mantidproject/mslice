@@ -10,7 +10,7 @@ from itertools import pairwise
 from os.path import splitext
 
 import numpy as np
-from mantid.api import MatrixWorkspace, WorkspaceUnitValidator
+from mantid.api import IMDEventWorkspace, MatrixWorkspace, WorkspaceUnitValidator
 from scipy import constants
 
 import mslice.util.mantid.init_mantid
@@ -22,10 +22,14 @@ from mslice.models.workspacemanager.workspace_provider import (
 from mslice.util.mantid.algorithm_wrapper import add_to_ads, remove_from_ads
 from mslice.util.mantid.mantid_algorithms import (
     ConvertUnits,
+    CreateSingleValuedWorkspace,
     Load,
     MergeMD,
     MergeRuns,
     Minus,
+    MinusMD,
+    MultiplyMD,
+    RebinToWorkspace,
     Rebose,
     Scale,
 )
@@ -233,22 +237,124 @@ def add_workspace_runs(selected_ws):
     propagate_properties(get_workspace_handle(selected_ws[0]), sum_ws)
 
 
-def subtract(workspaces, background_ws, ssf):
+def _bins_match(lhs_ws, rhs_ws):
+    lhs_x = lhs_ws.extractX()
+    rhs_x = rhs_ws.extractX()
+    if rhs_x.shape[0] == 1 and lhs_x.shape[0] > 1:
+        rhs_x = np.broadcast_to(rhs_x, lhs_x.shape)
+    return lhs_x.shape == rhs_x.shape and np.allclose(lhs_x, rhs_x)
+
+
+def _match_background_bins(ws_name, background_ws):
+    sample_raw = get_workspace_handle(ws_name).raw_ws
+    background_raw = background_ws.raw_ws
+    if not (
+        isinstance(sample_raw, MatrixWorkspace)
+        and isinstance(background_raw, MatrixWorkspace)
+    ):
+        return background_ws
+    if _bins_match(sample_raw, background_raw):
+        return background_ws
+    return RebinToWorkspace(
+        OutputWorkspace=str(background_ws.name) + "_rebinned",
+        WorkspaceToRebin=background_ws,
+        WorkspaceToMatch=ws_name,
+        store=False,
+    )
+
+
+_SUBTRACT_UNSUPPORTED_MSG = (
+    "Cannot subtract '{bg}' from '{ws}': both workspaces must either be loaded data "
+    "(MatrixWorkspaces) or MD event workspaces. Subtraction of slices or cuts is not "
+    "supported - subtract the background before slicing or cutting."
+)
+
+
+def _workspace_kind(workspace):
+    raw_ws = workspace.raw_ws
+    if isinstance(raw_ws, MatrixWorkspace):
+        return "matrix"
+    if isinstance(raw_ws, IMDEventWorkspace):
+        return "md_event"
+    return None
+
+
+def _check_md_dimensions_match(lhs_ws, rhs_ws):
+    if lhs_ws.getNumDims() != rhs_ws.getNumDims():
+        raise ValueError(
+            "Cannot subtract MD workspaces with a different number of dimensions."
+        )
+    for i in range(lhs_ws.getNumDims()):
+        lhs_dim, rhs_dim = lhs_ws.getDimension(i), rhs_ws.getDimension(i)
+        if lhs_dim.getName() != rhs_dim.getName():
+            raise ValueError(
+                f"Cannot subtract MD workspaces with different dimensions: "
+                f"'{lhs_dim.getName()}' and '{rhs_dim.getName()}'."
+            )
+        if not np.allclose(
+            [lhs_dim.getMinimum(), lhs_dim.getMaximum()],
+            [rhs_dim.getMinimum(), rhs_dim.getMaximum()],
+        ):
+            raise ValueError(
+                f"Cannot subtract MD workspaces with different extents in "
+                f"'{lhs_dim.getName()}': [{lhs_dim.getMinimum()}, {lhs_dim.getMaximum()}] "
+                f"and [{rhs_dim.getMinimum()}, {rhs_dim.getMaximum()}]."
+            )
+
+
+def _subtract_matrix(workspaces, background_ws, ssf):
     scaled_bg_ws = Scale(
         OutputWorkspace=str(background_ws) + "_scaled",
         InputWorkspace=str(background_ws),
         Factor=ssf,
         store=False,
     )
-    try:
-        for ws_name in workspaces:
-            result = Minus(
-                OutputWorkspace=ws_name + "_subtracted",
-                LHSWorkspace=ws_name,
-                RHSWorkspace=scaled_bg_ws,
+    for ws_name in workspaces:
+        result = Minus(
+            OutputWorkspace=ws_name + "_subtracted",
+            LHSWorkspace=ws_name,
+            RHSWorkspace=_match_background_bins(ws_name, scaled_bg_ws),
+        )
+        propagate_properties(get_workspace_handle(ws_name), result)
+
+
+def _subtract_md_event(workspaces, background_ws, ssf):
+    scale_factor = CreateSingleValuedWorkspace(
+        OutputWorkspace=str(background_ws) + "_ssf", DataValue=ssf, store=False
+    )
+    scaled_bg_ws = MultiplyMD(
+        OutputWorkspace=str(background_ws) + "_scaled",
+        LHSWorkspace=str(background_ws),
+        RHSWorkspace=scale_factor,
+        store=False,
+    )
+    for ws_name in workspaces:
+        sample_ws = get_workspace_handle(ws_name)
+        _check_md_dimensions_match(sample_ws.raw_ws, scaled_bg_ws.raw_ws)
+        result = MinusMD(
+            OutputWorkspace=ws_name + "_subtracted",
+            LHSWorkspace=ws_name,
+            RHSWorkspace=scaled_bg_ws,
+        )
+        propagate_properties(sample_ws, result)
+
+
+def subtract(workspaces, background_ws, ssf):
+    background_kind = _workspace_kind(get_workspace_handle(background_ws))
+    for ws_name in workspaces:
+        if (
+            background_kind is None
+            or _workspace_kind(get_workspace_handle(ws_name)) != background_kind
+        ):
+            raise ValueError(
+                _SUBTRACT_UNSUPPORTED_MSG.format(bg=background_ws, ws=ws_name)
             )
-            propagate_properties(get_workspace_handle(ws_name), result)
-    except ValueError as e:
+    try:
+        if background_kind == "matrix":
+            _subtract_matrix(workspaces, background_ws, ssf)
+        else:
+            _subtract_md_event(workspaces, background_ws, ssf)
+    except (ValueError, RuntimeError) as e:
         raise ValueError(e)
 
 
