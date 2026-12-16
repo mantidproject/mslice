@@ -3,7 +3,7 @@ from unittest import mock
 from unittest.mock import patch
 
 import numpy as np
-from mantid.simpleapi import AddSampleLog
+from mantid.simpleapi import AddSampleLog, BinMD
 
 from mslice.models.workspacemanager.workspace_algorithms import (
     add_workspace_runs,
@@ -24,6 +24,7 @@ from mslice.presenters.workspace_manager_presenter import WorkspaceManagerPresen
 from mslice.util.mantid.mantid_algorithms import (
     CloneWorkspace,
     ConvertToMD,
+    CreateMDWorkspace,
     CreateSimulationWorkspace,
 )
 from mslice.views.interfaces.workspace_view import WorkspaceView
@@ -78,6 +79,72 @@ class MantidWorkspaceProviderTest(unittest.TestCase):
         np.testing.assert_array_almost_equal(self.test_ws_2d.raw_ws.dataY(0), [1] * 20)
         self.assertFalse("test_ws_2d_scaled" in get_visible_workspace_names())
         self.assertRaises(ValueError, subtract, ["test_ws_2d"], "test_ws_md", 1.0)
+
+    def test_subtract_workspace_with_different_bins(self):
+        background = CreateSimulationWorkspace(
+            OutputWorkspace="test_ws_2d_bg",
+            Instrument="MAR",
+            BinParams=[-10, 0.5, 10],
+            UnitX="DeltaE",
+        )
+        background.e_mode = "Direct"
+        subtract(["test_ws_2d"], "test_ws_2d_bg", 1.0)
+        result = get_workspace_handle("test_ws_2d_subtracted")
+        np.testing.assert_array_almost_equal(
+            result.raw_ws.readX(0), self.test_ws_2d.raw_ws.readX(0)
+        )
+        # background of 1 count per 0.5 meV bin rebinned to 1 meV bins gives 2 counts
+        np.testing.assert_array_almost_equal(result.raw_ws.dataY(0), [-1.0] * 20)
+        self.assertFalse(
+            "test_ws_2d_bg_scaled_rebinned" in get_visible_workspace_names()
+        )
+
+    def _integrated_md_signal(self, raw_md_ws):
+        aligned = {}
+        for i in range(raw_md_ws.getNumDims()):
+            dim = raw_md_ws.getDimension(i)
+            aligned[f"AlignedDim{i}"] = (
+                f"{dim.getName()},{dim.getMinimum()},{dim.getMaximum()},1"
+            )
+        binned = BinMD(InputWorkspace=raw_md_ws, StoreInADS=False, **aligned)
+        return binned.getSignalArray().sum()
+
+    def test_subtract_md_event_workspace(self):
+        background = CloneWorkspace(
+            OutputWorkspace="test_ws_md_bg", InputWorkspace=self.test_ws_md
+        )
+        background.is_PSD = True
+        background.e_mode = "Direct"
+        subtract(["test_ws_md"], "test_ws_md_bg", 0.5)
+        result = get_workspace_handle("test_ws_md_subtracted")
+        original_signal = self._integrated_md_signal(self.test_ws_md.raw_ws)
+        self.assertGreater(original_signal, 0)
+        np.testing.assert_allclose(
+            self._integrated_md_signal(result.raw_ws), 0.5 * original_signal
+        )
+        self.assertTrue(result.is_PSD)
+        self.assertFalse("test_ws_md_bg_scaled" in get_visible_workspace_names())
+
+    def test_subtract_md_event_workspace_with_different_extents_raises(self):
+        sample_raw = self.test_ws_md.raw_ws
+        dims = [sample_raw.getDimension(i) for i in range(sample_raw.getNumDims())]
+        extents = []
+        for dim in dims:
+            extents += [dim.getMinimum(), dim.getMaximum()]
+        extents[-1] += 1.0  # widen the last dimension so the extents differ
+        background = CreateMDWorkspace(
+            OutputWorkspace="test_ws_md_bg",
+            Dimensions=len(dims),
+            Extents=",".join(str(x) for x in extents),
+            Names=",".join(dim.getName() for dim in dims),
+            Units=",".join(dim.getUnits() for dim in dims),
+        )
+        background.e_mode = "Direct"
+        with self.assertRaisesRegex(ValueError, "different extents"):
+            subtract(["test_ws_md"], "test_ws_md_bg", 1.0)
+
+    def test_subtract_mixed_workspace_types_raises(self):
+        self.assertRaises(ValueError, subtract, ["test_ws_md"], "test_ws_2d", 1.0)
 
     def test_add_workspace(self):
         original_data = self.test_ws_2d.raw_ws.dataY(0)
