@@ -12,7 +12,6 @@ from mslice.plotting.plot_window.slice_plot import SlicePlot
 
 
 class InteractiveCutTest(unittest.TestCase):
-
     @mock.patch("mslice.plotting.plot_window.interactive_cut.RectangleSelector")
     def setUp(self, mock_rect_selector):
         mock_canvas = mock.create_autospec(MatplotlibQTCanvas, instance=True)
@@ -28,9 +27,14 @@ class InteractiveCutTest(unittest.TestCase):
     @mock.patch("mslice.plotting.plot_window.interactive_cut.get_limits")
     def test_get_cut_parameters(self, _mock_get_workspace_handle, _mock_get_limits):
 
-        for horiz, a_start, a_end, i_start, i_end in [(np.True_, 1, 3, 2, 4), (np.False_, 2, 4, 1, 3)]:
+        for horiz, a_start, a_end, i_start, i_end in [
+            (np.True_, 1, 3, 2, 4),
+            (np.False_, 2, 4, 1, 3),
+        ]:
             self.interactive_cut.horizontal = horiz
-            ax, integration_start, integration_end = self.interactive_cut.get_cut_parameters((1,2), (3,4))
+            ax, integration_start, integration_end = (
+                self.interactive_cut.get_cut_parameters((1, 2), (3, 4))
+            )
 
             self.assertEqual(ax.start, a_start)
             self.assertEqual(ax.end, a_end)
