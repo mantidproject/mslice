@@ -113,8 +113,13 @@ class InteractiveCut:
             self._cut_plotter_presenter.store_icut(self)
 
     def get_cut_parameters(self, pos1, pos2):
-        start = pos1[not self.horizontal]
-        end = pos2[not self.horizontal]
+        if self.horizontal:
+            start, end = pos1[0], pos2[0]
+            integration_start, integration_end = pos1[1], pos2[1]
+        else:
+            start, end = pos1[1], pos2[1]
+            integration_start, integration_end = pos1[0], pos2[0]
+
         units = (
             self._canvas.figure.gca().get_xaxis().units
             if self.horizontal
@@ -125,8 +130,6 @@ class InteractiveCut:
             * self._en_from_meV
         )
         ax = Axis(units, start, end, step, self._en_unit)
-        integration_start = pos1[self.horizontal]
-        integration_end = pos2[self.horizontal]
         return ax, integration_start, integration_end
 
     def clicked(self, event):
